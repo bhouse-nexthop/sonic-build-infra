@@ -1,6 +1,6 @@
 module(
     name = "sonic-rust-deps",
-    version = "0.0.5",
+    version = "0.0.6",
     bazel_compatibility = [
         ">=8.5.1",
         "<=8.5.1",
@@ -29,7 +29,7 @@ rust.toolchain(
         "aarch64-unknown-linux-gnu",
         "x86_64-unknown-linux-gnu",
     ],
-    versions = ["1.90.0"],
+    versions = ["1.95.0"],
 )
 use_repo(rust, "rust_toolchains")
 
