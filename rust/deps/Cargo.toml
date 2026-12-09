@@ -27,7 +27,7 @@ lazy_static = { version = "1.4" }
 libc = { version = "0.2.158" }
 log = { version = "0.4.22" }
 mio = { version = "0.8", features = ["os-poll", "os-ext"] }
-netlink-packet-core = { version = "0.9" }
+netlink-packet-core = { version = "0.7" }
 netlink-packet-generic = { version = "0.3" }
 netlink-packet-utils = { version = "0.5" }
 netlink-sys = { version = "0.8" }
@@ -72,19 +72,19 @@ anyhow = { version = "1", features = [] }
 atomic_enum = { version = "=0.3.0" }
 better-panic = { version = "=0.3.0" }
 bollard = { version = "=0.17.1", features = ["chrono"] }
-contracts = { version = "=0.6.11", features = [] }
+contracts = { version = "=0.6.3", features = [] }
 dashmap = { version = "=6.0.1", features = [] }
 derivative = { version = "=2.2.0" }
-enumset = { version = "=1.1.15" }
+enumset = { version = "=1.1.5" }
 file-rotate = { version = "=0.9.0" }
 futures-core = { version = "0.3" }
 futures-util = { version = "0.3", features = [] }
 hex = { version = "0.4", features = [] }
-human-panic = { version = "=2.0.8" }
+human-panic = { version = "=2.0.1" }
 hyper-util = { version = "0.1", features = ["tokio"] }
-pretty_assertions = { version = "=1.4.1", features = [] }
+pretty_assertions = { version = "=1.4.0", features = [] }
 proc-macro2 = { version = "1.0" }
-prost-build = { version = "=0.13.5" }
+prost-build = { version = "=0.13.1" }
 quote = { version = "1.0" }
 serde_serializer_quick_unsupported = { version = "=0.1.2" }
 serde_with = { version = "=3.12.0", features = [] }
@@ -93,8 +93,8 @@ strum = { version = "=0.26.3", features = ["derive"] }
 strum_macros = { version = "=0.26.4" }
 syn = { version = "2.0" }
 tabled = { version = "=0.17.0" }
-tokio-util = { version = "=0.7.20", features = ["rt"] }
-tonic-build = { version = "=0.12.3", features = [] }
+tokio-util = { version = "=0.7.14", features = ["rt"] }
+tonic-build = { version = "=0.12.1", features = [] }
 tower = { version = "0.4", features = ["util"] }
 tracing-error = { version = "0.2" }
 uuid = { version = "=1.15.1", features = ["v4"] }

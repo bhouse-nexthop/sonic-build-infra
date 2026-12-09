@@ -156,8 +156,8 @@ No OpenTelemetry dependency upgrade is included.
 ## VS host dependency additions
 
 Host Services uses `//:procfs_0_18`, `//:sysinfo_0_40` and `//:regex`
-for Cargo’s 0.18.0, 0.40.3 and 1.13.1 pins. The existing `//:procfs` and
-`//:sysinfo` labels retain their earlier APIs. sysinfo 0.40.3 requires Rust 1.95.
+for Cargo’s 0.18.0, 0.40.5 and 1.13.2 pins. The existing `//:procfs` and
+`//:sysinfo` labels retain their earlier APIs. sysinfo 0.40.5 requires Rust 1.95.
 
 The parent module's `//rust:release.bzl` exports `cargo_release_binary`. Unlike
 per-crate `rustc_flags`, its transition selects Cargo's original default release

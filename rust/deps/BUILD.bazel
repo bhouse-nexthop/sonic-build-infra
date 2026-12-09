@@ -122,7 +122,7 @@ _DIRECT_CRATES = [
         ("syn", "syn-2.0.111"),
         ("syn3", "syn-3.0.10"),
         ("sysinfo", "sysinfo-0.35.2"),
-        ("sysinfo_0_40", "sysinfo-0.40.3"),
+        ("sysinfo_0_40", "sysinfo-0.40.5"),
         ("thiserror", "thiserror-1.0.69"),
         ("thiserror2", "thiserror-2.0.21"),
     ]
