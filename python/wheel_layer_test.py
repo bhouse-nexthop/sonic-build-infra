@@ -215,24 +215,40 @@ class WheelLayerTest(unittest.TestCase):
                               b"Metadata-Version: 2.1\nName: sample\nVersion: 1.0\nRequires-Dist: new-dependency\n"})
         changed_tar, changed_metadata = self.installed_with_metadata([changed], "changed")
         changed_plan = self.plan(changed_metadata, ["sample"])
-        self.assertNotEqual(runtime_lock.digest(runtime_lock.canonical_json(plan)),
-                            runtime_lock.digest(runtime_lock.canonical_json(changed_plan)))
+        self.assertNotEqual(runtime_lock.plan_digest(plan, ""), runtime_lock.plan_digest(changed_plan, ""))
+        requirements, lock, inputs = self.lock_inputs(plan)
+        runtime_lock.check(plan, requirements, lock, inputs)
+        with self.assertRaisesRegex(runtime_lock.RuntimeLockError, "runtime lock is stale"):
+            runtime_lock.check(changed_plan, requirements, lock, inputs)
+        with self.assertRaisesRegex(runtime_lock.RuntimeLockError, "metadata differs from producer"):
+            runtime_lock.verify_installation(plan, "", [changed_tar], [])
+
+    def lock_inputs(self, plan):
         requirements = self.root / "requirements.in"
         lock = self.root / "requirements_lock.txt"
         inputs = self.root / "lock-inputs.json"
         requirements.write_text(runtime_lock.requirements_text(plan))
         lock.write_text("")
         inputs.write_text(json.dumps({
-            "schema_version": 1,
-            "plan_sha256": runtime_lock.digest(runtime_lock.canonical_json(plan)),
+            "schema_version": runtime_lock.SCHEMA_VERSION,
+            "plan_sha256": runtime_lock.plan_digest(plan, ""),
             "requirements_sha256": runtime_lock.digest(requirements.read_bytes()),
             "lock_sha256": runtime_lock.digest(lock.read_bytes()),
         }))
-        runtime_lock.check(plan, requirements, lock, inputs)
-        with self.assertRaisesRegex(runtime_lock.RuntimeLockError, "runtime lock is stale"):
-            runtime_lock.check(changed_plan, requirements, lock, inputs)
-        with self.assertRaisesRegex(runtime_lock.RuntimeLockError, "metadata differs from producer"):
-            runtime_lock.verify_installation(plan, "", [changed_tar], [])
+        return requirements, lock, inputs
+
+    def test_code_only_wheel_change_keeps_reviewed_lock_fresh(self):
+        # A rebuilt owner wheel with new code but the same dependency metadata
+        # cannot change uv's result, so its reviewed lock stays valid.
+        _, metadata = self.installed_with_metadata([self.wheel()], "first")
+        plan = self.plan(metadata, ["sample"])
+        requirements, lock, inputs = self.lock_inputs(plan)
+        changed_tar, changed_metadata = self.installed_with_metadata(
+            [self.wheel({"sample/__init__.py": b"value = 43\n"})], "changed")
+        changed_plan = self.plan(changed_metadata, ["sample"])
+        self.assertNotEqual(plan["sources"][0]["wheel"]["sha256"], changed_plan["sources"][0]["wheel"]["sha256"])
+        runtime_lock.check(changed_plan, requirements, lock, inputs)
+        runtime_lock.verify_installation(changed_plan, "", [changed_tar], [])
 
     def test_missing_or_mismatched_metadata_rejected_before_publication(self):
         for metadata in (

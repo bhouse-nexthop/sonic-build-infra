@@ -20,7 +20,8 @@ def inherited_runtime_fixture():
     python_runtime_plan(name = "inherited_plan", packages = [":inherited_parent", ":inherited_child"],
         site_packages = ["/opt/runtime/site"], roots = ["child"], source_distributions = ["parent", "child"], python_version = "3.13",
         python_platform = "x86_64-unknown-linux-gnu", uv_version = "0.11.0")
-    py_binary(name = "inherited_lock_fixture", srcs = ["inherited_lock_fixture.py"], main = "inherited_lock_fixture.py", python_version = "3.11")
+    py_binary(name = "inherited_lock_fixture", srcs = ["inherited_lock_fixture.py"], main = "inherited_lock_fixture.py", python_version = "3.11",
+        deps = ["//python:runtime_lock_lib"])
     native.genrule(name = "inherited_lock_inputs", srcs = [":inherited_plan"],
         outs = ["inherited.requirements.in", "inherited.requirements_lock.txt", "inherited.inputs.json"],
         tools = [":inherited_lock_fixture"], cmd = "$(location :inherited_lock_fixture) $< $(OUTS)")

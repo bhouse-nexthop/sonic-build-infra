@@ -131,8 +131,10 @@ when that producer is missing. Every supplied source identity is also treated
 as source-built. Source version conflicts and missing declared source producers
 fail; these names are never silently resolved from PyPI. A fully specified target
 marker environment selects applicable extras and conditions. The external
-requirements export is concrete for that environment; raw marker/constraint
-spelling remains in the plan, so a raw change still invalidates the input record.
+requirements export is concrete for that environment; raw marker spelling in
+inline roots and Requires-Dist remains in the plan, so a raw change still
+invalidates the input record (`roots_file` entries are normalized). The record
+digests only resolution inputs; see `wheel_layer.md`.
 `marker_environment` supplies any additional target facts such as release markers;
 the exporter never inherits those values from the execution host.
 

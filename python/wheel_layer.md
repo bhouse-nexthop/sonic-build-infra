@@ -55,9 +55,31 @@ updater, then install only `:runtime` into the image. Keep owner and external
 wheels in separate layers: the checker verifies the complete source set and
 external locked set separately and rejects duplicates or substitutions. Installed
 metadata must match the source plan; missing transitives and stale locks fail.
-The exact selected owner wheel identity participates in the plan digest, so a
-changed wheel requires a reviewed lock-input update even when dependencies stay
-unchanged. Ordinary builds never resolve dependencies or rewrite locks.
+Ordinary builds never resolve dependencies or rewrite locks.
+
+The plan file keeps each owner wheel's SHA256, METADATA digest and producer
+label for diagnostics, but the input record's `plan_sha256` covers only inputs
+that can change the resolution: roots (order aside), target Python and markers, index
+settings, the uv version, declared source names, each
+source's distribution, version, Requires-Dist, Requires-Python and extras, and
+the constraint lines that name a locked or source distribution. A rebuilt wheel
+with new code but the same dependency metadata therefore keeps its reviewed lock
+fresh. Bazel already tracks the wheel as an input of every layer that installs
+it, and the installation check compares the installed METADATA with the plan,
+so a substituted or modified wheel still fails even though its digest is not
+part of the freshness record. A constraint on a distribution that is absent from
+the lock cannot select a locked version, and the updater starts from the
+reviewed lock, so such an edit leaves the lock valid. Constraint options such as
+`--index-url`, and lines that are not plain requirements, always participate.
+`site_packages` also participates: it selects the installed metadata that the
+check compares with the lock. Changing any participating input, or the
+updater's `schema_version`, requires a reviewed lock update.
+
+`roots_file` names a requirements-style file of additional roots, one
+requirement per line, so an image can share its root list with another
+installer such as `pip install -r`. Comments, blank lines and line continuations
+follow pip's rules; installer options, including `--hash`, are rejected. `roots`
+and `roots_file` can be combined.
 
 Optional `runtime_deps` collects other source `PythonRuntimeInfo` providers without
 installing their files in this layer. The provider contains the transitive TARs

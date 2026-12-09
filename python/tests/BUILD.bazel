@@ -41,6 +41,27 @@ python_runtime_plan(
     uv_version = "0.12.18",
 )
 
+write_file(
+    name = "wheel_demo_roots",
+    out = "wheel_demo_roots.txt",
+    content = [
+        "# Shared with another installer through pip install -r.",
+        "site-demo[metrics]",
+        "",
+    ],
+)
+
+python_runtime_plan(
+    name = "wheel_demo_roots_file_plan",
+    packages = [":wheel_demo_runtime"],
+    roots_file = ":wheel_demo_roots",
+    source_distributions = ["site-demo", "leaf-package"],
+    site_packages = ["/opt/runtime/site"],
+    python_version = "3.13",
+    python_platform = "x86_64-unknown-linux-gnu",
+    uv_version = "0.12.18",
+)
+
 py_test(
     name = "wheel_runtime_test",
     srcs = ["wheel_runtime_test.py"],
@@ -48,10 +69,11 @@ py_test(
         "--wheel=$(location :demo_wheel)",
         "--tar=$(location :wheel_demo_runtime)",
         "--plan=$(location :wheel_demo_plan)",
+        "--roots-file-plan=$(location :wheel_demo_roots_file_plan)",
         "--metadata",
         "$(locations :wheel_demo_metadata)",
     ],
-    data = [":demo_wheel", ":wheel_demo_runtime", ":wheel_demo_plan", ":wheel_demo_metadata"],
+    data = [":demo_wheel", ":wheel_demo_runtime", ":wheel_demo_plan", ":wheel_demo_roots_file_plan", ":wheel_demo_metadata"],
     python_version = "3.11",
 )
 

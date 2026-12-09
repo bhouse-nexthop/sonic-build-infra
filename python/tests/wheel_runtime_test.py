@@ -14,6 +14,7 @@ def main():
     parser.add_argument("--wheel", type=Path, required=True)
     parser.add_argument("--tar", type=Path, required=True)
     parser.add_argument("--plan", type=Path, required=True)
+    parser.add_argument("--roots-file-plan", type=Path, required=True)
     parser.add_argument("--metadata", type=Path, nargs="+", required=True)
     args = parser.parse_args()
     metadata = [json.loads(path.read_text()) for path in args.metadata]
@@ -38,6 +39,8 @@ def main():
     assert plan["selected_sources"] == ["leaf-package", "site-demo"], plan
     assert plan["external_requirements"] == ["monitor>=2"], plan
     assert {item["distribution"] for item in plan["sources"]} == set(by_name)
+    # The same root read from a requirements file yields the same plan.
+    assert json.loads(args.roots_file_plan.read_text()) == plan
 
 
 if __name__ == "__main__":

@@ -47,13 +47,17 @@ def _plan_impl(ctx):
     ]}
     if ctx.attr.site_packages:
         values["site_packages"] = ctx.attr.site_packages
+    if not ctx.attr.roots and not ctx.file.roots_file:
+        fail("python_runtime_plan requires roots, roots_file or both")
+    if ctx.file.roots_file:
+        values["roots_file"] = ctx.file.roots_file.path
     values["metadata"] = [{"path": value.file.path, "producer": value.producer} for value in metadata.values()]
     values["constraints"] = constraints
     ctx.actions.write(manifest, json.encode(values))
     _run(
         ctx,
         ["plan", "--manifest", manifest, "--output", plan],
-        [manifest] + [value.file for value in metadata.values()] + ctx.files.constraints,
+        [manifest] + [value.file for value in metadata.values()] + ctx.files.constraints + ctx.files.roots_file,
         [plan],
         "PythonRuntimePlan",
     )
@@ -70,7 +74,12 @@ python_runtime_plan = rule(
     attrs = dict(_EXECUTION_ATTRS, **{
         "packages": attr.label_list(providers = [PythonRuntimeInfo]),
         "site_packages": attr.string_list(doc = "Target Python search directories used to select installed distribution metadata. Empty preserves unfiltered archive discovery."),
-        "roots": attr.string_list(mandatory = True),
+        "roots": attr.string_list(doc = "Root requirements; combined with roots_file when both are set."),
+        "roots_file": attr.label(
+            allow_single_file = True,
+            doc = "Requirements-style file of additional roots, one requirement per line, so an image can " +
+                  "share them with another installer. Comments and blank lines are ignored; options are rejected.",
+        ),
         "source_distributions": attr.string_list(doc = "Names known to be source-built, including required producers that may be absent."),
         "python_version": attr.string(mandatory = True),
         "python_platform": attr.string(mandatory = True),

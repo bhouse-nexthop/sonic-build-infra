@@ -16,9 +16,9 @@ from unittest.mock import patch
 import runtime_lock
 
 from runtime_lock import (
-    RuntimeLockError, canonical_json, check, digest, external_requests,
-    installed_distributions, make_plan, requirements_text, target_environment,
-    validate_lock, verify_installation,
+    SCHEMA_VERSION, RuntimeLockError, check, digest, external_requests,
+    installed_distributions, make_plan, plan_digest, requirements_text,
+    target_environment, validate_lock, verify_installation,
 )
 
 
@@ -28,7 +28,7 @@ def source(name, version="1.2", requires=(), extras=(), python=">=3.11"):
 
 
 def plan(sources=(), roots=("example-service[metrics]",), **changes):
-    value = {"schema_version": 1, "roots": list(roots), "sources": list(sources),
+    value = {"schema_version": SCHEMA_VERSION, "roots": list(roots), "sources": list(sources),
              "python_version": "3.13", "python_platform": "x86_64-unknown-linux-gnu",
              "uv_version": "0.12.18", "index_urls": [], "find_links": [], "no_index": True,
              "constraints": [], "marker_environment": {}, "source_distributions": []}
@@ -36,6 +36,136 @@ def plan(sources=(), roots=("example-service[metrics]",), **changes):
     requests, selected = external_requests(value)
     value.update(external_requirements=requests, selected_sources=selected)
     return value
+
+
+HASHED = " --hash=sha256:" + "a" * 64 + "\n"
+
+
+def reviewed_inputs(root, value, lock_text="", schema_version=SCHEMA_VERSION):
+    """Write the update outputs for a plan without running a resolver."""
+    req, lock, inputs = root / "requirements.in", root / "requirements_lock.txt", root / "lock-inputs.json"
+    req.write_text(requirements_text(value))
+    lock.write_text(lock_text)
+    inputs.write_text(json.dumps({"schema_version": schema_version, "plan_sha256": plan_digest(value, lock_text),
+                                  "requirements_sha256": digest(req.read_bytes()), "lock_sha256": digest(lock.read_bytes())}))
+    return req, lock, inputs
+
+
+class ResolutionDigestTest(unittest.TestCase):
+    """Only inputs that can change uv's result make a reviewed lock stale."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.constraints = [{"label": "//parent:constraints", "content": "idna==3.10\nunused-tool==1.0\n"}]
+        self.base = self.plan()
+        self.lock = "idna==3.10" + HASHED
+        self.files = reviewed_inputs(self.root, self.base, self.lock)
+
+    def plan(self, requires=("idna>=3",), constraints=None, **changes):
+        built = source("image-service", requires=requires)
+        built["producer"] = changes.pop("producer", built["producer"])
+        built["wheel"] = changes.pop("wheel", {"sha256": "1" * 64, "metadata_sha256": "2" * 64, "tags": ["py3-none-any"]})
+        return plan([built], roots=["image-service"],
+                    constraints=self.constraints if constraints is None else constraints, **changes)
+
+    def assert_fresh(self, value):
+        check(value, *self.files)
+
+    def assert_stale(self, value):
+        with self.assertRaisesRegex(RuntimeLockError, "runtime lock is stale"):
+            check(value, *self.files)
+
+    def test_code_only_source_wheel_change_passes(self):
+        self.assert_fresh(self.plan(wheel={"sha256": "3" * 64, "metadata_sha256": "4" * 64, "tags": ["py3-none-any"]},
+                                    producer="@renamed//:wheel"))
+
+    def test_requires_dist_change_is_stale(self):
+        self.assert_stale(self.plan(requires=("idna>=3.1",)))
+
+    def test_requires_dist_order_is_not_resolution_input(self):
+        first = self.plan(requires=("idna>=3", "zone; python_version < '3'"))
+        second = self.plan(requires=("zone; python_version < '3'", "idna>=3"))
+        self.assertEqual(plan_digest(first, self.lock), plan_digest(second, self.lock))
+
+    def test_constraint_on_unlocked_package_passes(self):
+        changed = [{"label": "//parent:constraints",
+                    "content": "# comment\nidna == 3.10\nunused-tool==2.0 \\\n    --hash=sha256:" + "b" * 64 + "\nnew-tool==1\n"}]
+        self.assert_fresh(self.plan(constraints=changed))
+
+    def test_constraint_on_locked_package_is_stale(self):
+        self.assert_stale(self.plan(constraints=[{"label": "//parent:constraints", "content": "idna==3.11\nunused-tool==1.0\n"}]))
+
+    def test_constraint_after_continued_comment_still_counts(self):
+        # pip and uv end a comment line where it is written, even after a backslash.
+        hidden = "# pinned by the parent \\\nidna==3.11\nunused-tool==1.0\n"
+        self.assert_stale(self.plan(constraints=[{"label": "//parent:constraints", "content": hidden}]))
+
+    def test_unreadable_constraint_line_always_counts(self):
+        self.assert_stale(self.plan(constraints=self.constraints + [{"label": "//x", "content": "./local/package\n"}]))
+
+    def test_root_order_is_not_resolution_input(self):
+        first = plan([source("image-service", requires=["idna>=3"])], roots=["image-service", "idna"])
+        second = plan([source("image-service", requires=["idna>=3"])], roots=["idna", "image-service", "idna"])
+        self.assertEqual(plan_digest(first, self.lock), plan_digest(second, self.lock))
+
+    def test_constraint_on_source_distribution_and_options_are_stale(self):
+        self.assert_stale(self.plan(constraints=self.constraints + [{"label": "//x", "content": "image-service<1\n"}]))
+        self.assert_stale(self.plan(constraints=self.constraints + [{"label": "//x", "content": "--index-url https://example.invalid/simple\n"}]))
+
+    def test_uv_and_environment_changes_are_stale(self):
+        self.assert_stale(self.plan(uv_version="0.12.19"))
+        self.assert_stale(self.plan(python_version="3.12"))
+        self.assert_stale(self.plan(marker_environment={"platform_release": "6.12"}))
+
+    def test_root_change_is_stale(self):
+        extra = plan([dict(self.base["sources"][0])], roots=["image-service", "idna"], constraints=self.constraints)
+        self.assert_stale(extra)
+
+    def test_previous_schema_record_is_stale(self):
+        self.files = reviewed_inputs(self.root, self.base, self.lock, schema_version=1)
+        self.assert_stale(self.base)
+
+    def test_lock_edit_is_reported_before_freshness(self):
+        self.files[1].write_text(self.lock + "urllib3==2.0" + HASHED)
+        with self.assertRaisesRegex(RuntimeLockError, "lock content changed"):
+            check(self.base, *self.files)
+
+
+class RootsFileTest(unittest.TestCase):
+    def manifest(self, root, roots, roots_file=None):
+        value = dict(roots=roots, python_version="3.13", python_platform="x86_64-unknown-linux-gnu",
+                     uv_version="0.12.18", index_urls=[], find_links=[], no_index=True,
+                     marker_environment={}, source_distributions=[], metadata=[], constraints=[])
+        if roots_file is not None:
+            path = root / "requirements.txt"
+            path.write_text(roots_file)
+            value["roots_file"] = str(path)
+        return value
+
+    def test_roots_file_matches_inline_roots(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            shared = ("# Installed by Dockerfile.j2 with pip3 install -r.\n\nrequests\n"
+                      "python-dateutil == 2.9.0.post0  # pinned by the Make build\n"
+                      "smbus2; platform_machine == 'x86_64'\n")
+            from_file = make_plan(self.manifest(root, ["grpcio==1.71.0"], shared))
+            inline = make_plan(self.manifest(root, ["grpcio==1.71.0", "requests", "python-dateutil==2.9.0.post0",
+                                                    "smbus2; platform_machine == \"x86_64\""]))
+            self.assertEqual(from_file, inline)
+            self.assertEqual(from_file["external_requirements"],
+                             ["grpcio==1.71.0", "python-dateutil==2.9.0.post0", "requests", "smbus2"])
+            self.assertEqual(make_plan(self.manifest(root, [], "requests\n"))["roots"], ["requests"])
+            continued = "# comment \\\nrequests\npsutil \\\n  >=5\nsmbus2 \\"
+            self.assertEqual(make_plan(self.manifest(root, [], continued))["roots"], ["requests", "psutil>=5", "smbus2"])
+
+    def test_roots_file_rejects_installer_options(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for line in ("-r other.txt", "--no-build-isolation", "-e .", "requests==2.0 --hash=sha256:" + "a" * 64):
+                with self.subTest(line=line), self.assertRaisesRegex(RuntimeLockError, "requirement lines only"):
+                    make_plan(self.manifest(root, [], "requests\n" + line + "\n"))
 
 
 class ProvidedDistributionLockTest(unittest.TestCase):
@@ -154,14 +284,9 @@ class RuntimePlanTest(unittest.TestCase):
         first = plan([source("root", requires=["common>=1"]), source("common")], roots=["root"])
         second = plan([source("root", requires=["common>=1.1"]), source("common")], roots=["root"])
         self.assertEqual(requirements_text(first), requirements_text(second))
-        self.assertNotEqual(digest(canonical_json(first)), digest(canonical_json(second)))
+        self.assertNotEqual(plan_digest(first, ""), plan_digest(second, ""))
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            req, lock, inputs = root / "requirements.in", root / "requirements_lock.txt", root / "lock-inputs.json"
-            req.write_text(requirements_text(first))
-            lock.write_text("")
-            inputs.write_text(json.dumps({"schema_version": 1, "plan_sha256": digest(canonical_json(first)),
-                                         "requirements_sha256": digest(req.read_bytes()), "lock_sha256": digest(lock.read_bytes())}))
+            req, lock, inputs = reviewed_inputs(Path(directory), first)
             before = [path.read_bytes() for path in (req, lock, inputs)]
             check(first, req, lock, inputs)
             with self.assertRaisesRegex(RuntimeLockError, "stale"):

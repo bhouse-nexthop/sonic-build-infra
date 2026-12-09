@@ -130,6 +130,25 @@ class RealUvUpdateTest(unittest.TestCase):
         self.assertEqual(self.lock.read_bytes(), lock_bytes)
         check(changed, self.req, self.lock, self.inputs)
 
+    def test_only_resolution_inputs_stale_a_real_lock(self):
+        constraints = [{"label": "//parent:constraints", "content": "fixture-external==1.0\nunlocked-tool==1.0\n"}]
+        value = plan([source("image-service", requires=["fixture-external"])], roots=["image-service"],
+                     find_links=[str(self.links)], python_version="3.11", uv_version=UV_VERSION,
+                     constraints=constraints)
+        self.run_update(value)
+        self.assertEqual(locked_packages(self.lock.read_text())["fixture-external"]["version"], "1.0")
+        rebuilt = copy.deepcopy(value)
+        rebuilt["sources"][0].update(producer="@rebuilt//:wheel", wheel={"sha256": "0" * 64})
+        check(rebuilt, self.req, self.lock, self.inputs)
+        unlocked = copy.deepcopy(value)
+        unlocked["constraints"][0]["content"] = "fixture-external==1.0\nunlocked-tool==2.0\n"
+        check(unlocked, self.req, self.lock, self.inputs)
+        for changed in (dict(copy.deepcopy(value), constraints=[{"label": "//parent:constraints",
+                                                                 "content": "fixture-external==2.0\n"}]),
+                        dict(copy.deepcopy(value), uv_version="0.0.0")):
+            with self.subTest(changed=changed["constraints"]), self.assertRaisesRegex(RuntimeLockError, "stale"):
+                check(changed, self.req, self.lock, self.inputs)
+
     def test_wrong_tool_version_preserves_existing_outputs(self):
         value = self.package_plan(["fixture-external<2"])
         self.run_update(value)
