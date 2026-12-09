@@ -11,6 +11,14 @@
       "groupName": "opentelemetry, tonic and prost"
     },
     {
+      "description": "netlink-packet-generic builds on netlink-packet-core, and genetlink on both, each below 1.0 where a minor update breaks. They take their new versions together, so one pull request updates them all; apart, the SWSS code that mixes their types fails to build",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["genetlink", "/^netlink-/"],
+      "matchUpdateTypes": ["minor"],
+      "matchCurrentVersion": "<1.0.0",
+      "groupName": "rust-netlink"
+    },
+    {
       "description": "Renovate merges the updates the preset labels automerge: security updates below a major version, except patched modules. It merges on a later run, once every check on the head commit has passed, not only the required ones, and the renovate-approve app has approved the pull request. Reviewers are still assigned, so one that fails reaches them.",
       "matchJsonata": ["isVulnerabilityAlert = true and $not('patched-module' in addLabels)"],
       "matchUpdateTypes": ["patch", "minor"],
