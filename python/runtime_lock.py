@@ -53,26 +53,32 @@ RESOLUTION_SOURCE_FIELDS = ("distribution", "version", "requires_dist", "require
 # below, and the remaining two are derived from the other fields.
 _PROJECTED_PLAN_FIELDS = ("sources", "constraints", "external_requirements", "selected_sources")
 
-# pip's requirements-file comment rule: "#" at line start or after whitespace.
-_COMMENT = re.compile(r"(^|\s)#.*$")
+# pip's requirements-file comment rule (COMMENT_RE): "#" at line start or after whitespace.
+_COMMENT = re.compile(r"(^|\s+)#.*$")
 
 
 def requirement_lines(content):
     """Logical requirements-file lines, joined and stripped as pip does.
 
-    A line ending in a backslash continues onto the next, except a comment
-    line, which always ends where it is written.
+    Follows pip's join_lines (pip/_internal/req/req_file.py): a line ending in
+    a backslash continues onto the next with every backslash at either end
+    stripped, except a comment line, which always ends where it is written.
+    pip puts a space before a comment line, so one that ends a continuation is
+    still removed as a comment.
     """
     logical = []
-    pending = None
+    pending = []
     for physical in content.splitlines():
-        if physical.endswith("\\") and not re.match(r"\s*#", physical):
-            pending = (pending or "") + physical[:-1]
+        is_comment = _COMMENT.match(physical) is not None
+        if physical.endswith("\\") and not is_comment:
+            pending.append(physical.strip("\\"))
             continue
-        logical.append(physical if pending is None else pending + physical)
-        pending = None
-    if pending is not None:
-        logical.append(pending)
+        if is_comment:
+            physical = " " + physical
+        logical.append("".join(pending) + physical)
+        pending = []
+    if pending:
+        logical.append("".join(pending))
     for line in logical:
         line = _COMMENT.sub("", line).strip()
         if line:
@@ -85,7 +91,10 @@ def read_roots(path):
     for line in requirement_lines(Path(path).read_text()):
         if line.startswith("-") or " --" in line or "\t--" in line:
             raise RuntimeLockError("roots_file supports requirement lines only: " + line)
-        roots.append(str(Requirement(line)))
+        try:
+            roots.append(str(Requirement(line)))
+        except ValueError as error:
+            raise RuntimeLockError("roots_file line is not a requirement: " + line) from error
     return roots
 
 

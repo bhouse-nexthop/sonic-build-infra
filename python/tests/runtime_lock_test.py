@@ -94,6 +94,12 @@ class ResolutionDigestTest(unittest.TestCase):
                     "content": "# comment\nidna == 3.10\nunused-tool==2.0 \\\n    --hash=sha256:" + "b" * 64 + "\nnew-tool==1\n"}]
         self.assert_fresh(self.plan(constraints=changed))
 
+    def test_constraint_ended_by_a_comment_line_keeps_its_name(self):
+        # pip puts a space before a comment line, so "unused-tool==2.0\\" then
+        # "# note" is unused-tool==2.0, a constraint on an unlocked package.
+        changed = [{"label": "//parent:constraints", "content": "idna==3.10\nunused-tool==2.0\\\n# note\n"}]
+        self.assert_fresh(self.plan(constraints=changed))
+
     def test_constraint_on_locked_package_is_stale(self):
         self.assert_stale(self.plan(constraints=[{"label": "//parent:constraints", "content": "idna==3.11\nunused-tool==1.0\n"}]))
 
@@ -159,6 +165,35 @@ class RootsFileTest(unittest.TestCase):
             self.assertEqual(make_plan(self.manifest(root, [], "requests\n"))["roots"], ["requests"])
             continued = "# comment \\\nrequests\npsutil \\\n  >=5\nsmbus2 \\"
             self.assertEqual(make_plan(self.manifest(root, [], continued))["roots"], ["requests", "psutil>=5", "smbus2"])
+
+    def test_requirement_lines_join_as_pip_does(self):
+        # Expected values are pip's join_lines and ignore_comments output.
+        cases = {
+            "a\\\n# comment\nb\n": ["a", "b"],
+            "a\\\n  # comment\nb\n": ["a", "b"],
+            "a\\\n\t# comment\nb\n": ["a", "b"],
+            "a\\\nb\\\n# comment\n": ["ab"],
+            "a \\\nb # comment\n": ["a b"],
+            "a\\\\\nb\n": ["ab"],
+            "\\a\\\nb\n": ["ab"],
+            "# comment \\\nb\n": ["b"],
+            "  # comment \\\nb\n": ["b"],
+            "smbus2 \\": ["smbus2"],
+        }
+        for content, expected in cases.items():
+            with self.subTest(content=content):
+                self.assertEqual(list(runtime_lock.requirement_lines(content)), expected)
+
+    def test_roots_file_continuation_ended_by_a_comment_line(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            shared = "requests\\\n# installed by Dockerfile.j2\npsutil\n"
+            self.assertEqual(make_plan(self.manifest(root, [], shared))["roots"], ["requests", "psutil"])
+
+    def test_roots_file_reports_a_line_that_is_not_a_requirement(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(RuntimeLockError, r"not a requirement: requests\[security"):
+                make_plan(self.manifest(Path(directory), [], "requests[security\n"))
 
     def test_roots_file_rejects_installer_options(self):
         with tempfile.TemporaryDirectory() as directory:
